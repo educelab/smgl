@@ -103,8 +103,9 @@ public:
      * result as needed, and signals OutputPort connections with updated
      * results.
      *
-     * If compute throws, the exception is propagated and the Node remains
-     * ready so that it will be recomputed on the next call.
+     * If compute or an output's source throws, the exception is propagated and
+     * the Node remains ready so that it will be recomputed on the next call.
+     * Does nothing if the Node is already updating.
      */
     void update();
 
@@ -345,7 +346,7 @@ private:
      */
     void update_input_ports_();
 
-    /** Whether inputs have changed since the last successful compute */
+    /** Whether inputs have changed since the last successful update */
     auto is_stale_() const -> bool;
 
     /** Notify output ports of this Node's update state */
@@ -375,7 +376,7 @@ private:
     std::map<std::string, Output*> outputs_by_name_;
     /** Current Node state */
     State state_{State::Idle};
-    /** Inputs have been received but not successfully computed */
+    /** Inputs have been received but results haven't been sent to outputs */
     bool stale_{false};
 };
 

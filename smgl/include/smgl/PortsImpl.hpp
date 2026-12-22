@@ -40,12 +40,23 @@ void InputPort<T>::post(T v, bool immediate)
         post(Update<T>{v});
         return;
     }
-    queued_update_ = Update<T>{};
+    const auto hadUpdate = pending_;
+    auto update = std::move(queued_update_);
+    queued_update_ = Update<T>();
     pending_ = false;
     // Stay queued so that the parent node knows it's stale
     changed_ = true;
     state_ = State::Queued;
-    target_(v);
+    try {
+        target_(v);
+    } catch (...) {
+        // Restore the discarded value unless a newer one has been posted
+        if (hadUpdate and not pending_) {
+            queued_update_ = std::move(update);
+            pending_ = true;
+        }
+        throw;
+    }
 }
 
 template <typename T>
@@ -86,7 +97,7 @@ auto InputPort<T>::update() -> bool
     const auto hadUpdate = pending_;
     const auto hadChange = changed_;
     auto update = std::move(queued_update_);
-    queued_update_ = Update<T>{};
+    queued_update_ = Update<T>();
     pending_ = false;
     changed_ = false;
     state_ = State::Idle;

@@ -355,3 +355,39 @@ TEST(InputPort, RequeuesValueIfTargetThrows)
     EXPECT_TRUE(port.update());
     EXPECT_EQ(target, 1);
 }
+
+TEST(InputPort, KeepsPostedValueIfAssignmentThrows)
+{
+    int target{0};
+    InputPort<int> port([&](int v) {
+        if (v < 0) {
+            throw std::invalid_argument("negative value");
+        }
+        target = v;
+    });
+
+    port.post(5);
+    EXPECT_THROW(port = -1, std::invalid_argument);
+    EXPECT_EQ(port.state(), Port::State::Queued);
+    EXPECT_TRUE(port.update());
+    EXPECT_EQ(target, 5);
+}
+
+namespace
+{
+struct ExplicitDefault {
+    explicit ExplicitDefault(int v = 0) : value{v} {}
+    int value;
+};
+}  // namespace
+
+TEST(InputPort, SupportsExplicitDefaultConstructor)
+{
+    ExplicitDefault target;
+    InputPort<ExplicitDefault> port(&target);
+    port.post(ExplicitDefault(1));
+    EXPECT_TRUE(port.update());
+    EXPECT_EQ(target.value, 1);
+    port = ExplicitDefault(2);
+    EXPECT_EQ(target.value, 2);
+}

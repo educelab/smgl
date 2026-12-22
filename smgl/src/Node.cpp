@@ -14,7 +14,13 @@ Node::Node(bool usesCacheDir)
 
 void Node::update()
 {
-    // Restore the state on exit, even if compute throws
+    // Ignore nested calls, e.g. from compute
+    if (state_ == State::Updating) {
+        LogDebug("[Node::update]", "Node already updating");
+        return;
+    }
+
+    // Restore the state on exit, even if the update throws
     struct StateGuard {
         State& state;
         State previous;
@@ -38,11 +44,13 @@ void Node::update()
         LogDebug("[Node::update]", "Calling compute");
         compute();
     }
-    stale_ = false;
 
     // Update outputs
     LogDebug("[Node::update]", "Updating output ports");
     update_output_ports_();
+
+    // Output sources can also throw, so only clear once they've been posted
+    stale_ = false;
 }
 
 auto Node::serialize(bool useCache, const filesystem::path& cacheRoot)

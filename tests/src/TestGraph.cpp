@@ -425,6 +425,48 @@ TEST(Graph, RetryAfterComputeThrows)
 
 namespace
 {
+struct ThrowingOutputNode : public Node {
+    int value{0};
+    bool fail{true};
+    InputPort<int> in{&value};
+    OutputPort<int> out{this, &ThrowingOutputNode::get};
+
+    ThrowingOutputNode()
+    {
+        registerPort("in", in);
+        registerPort("out", out);
+    }
+
+    auto get() -> int
+    {
+        if (fail) {
+            throw std::runtime_error("output failed");
+        }
+        return value;
+    }
+};
+}  // namespace
+
+TEST(Graph, RetryAfterOutputThrows)
+{
+    Graph g;
+    auto node = g.insertNode<ThrowingOutputNode>();
+    auto sink = g.insertNode<test::ClassWrapperNode<int>>();
+    connect(node->out, sink->set);
+    node->in = 7;
+
+    EXPECT_THROW(g.update(), std::runtime_error);
+    EXPECT_EQ(node->state(), Node::State::Ready);
+
+    // Retry without posting any new values
+    node->fail = false;
+    EXPECT_EQ(g.update(), Graph::State::Idle);
+    EXPECT_EQ(sink->get(), 7);
+    EXPECT_EQ(node->state(), Node::State::Idle);
+}
+
+namespace
+{
 struct HookedSumNode : public Node {
     int a{0};
     int b{0};
@@ -504,4 +546,22 @@ TEST(Graph, StaleNodeRecomputesAfterLoad)
     EXPECT_EQ(legacy[sumOp->uuid()]->state(), Node::State::Idle);
 
     DeregisterNode<SumOpNode>();
+}
+
+TEST(Graph, NestedNodeUpdateIsIgnored)
+{
+    Graph g;
+    auto node = g.insertNode<HookedSumNode>();
+    int calls{0};
+    node->hook = [&]() {
+        // Limit the recursion if nested updates aren't ignored
+        if (++calls < 10) {
+            node->update();
+        }
+    };
+    node->lhs = 1;
+    g.update();
+    EXPECT_EQ(calls, 1);
+    EXPECT_EQ(node->sum, 1);
+    EXPECT_EQ(node->state(), Node::State::Idle);
 }

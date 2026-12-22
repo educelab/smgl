@@ -255,7 +255,8 @@ public:
      *
      * If `immediate = true`, the target is updated immediately and any
      * previously posted value is discarded. The port remains queued so that the
-     * parent Node still recomputes on its next update.
+     * parent Node still recomputes on its next update. If the target throws,
+     * the previously posted value is kept.
      *
      * If the parent Node is currently updating, the value is queued for the
      * next update instead so that inputs don't change during compute.
@@ -299,7 +300,7 @@ private:
     /** Target object updated by std::function */
     std::function<void(T)> target_;
     /** Most recently posted update */
-    Update<T> queued_update_;
+    Update<T> queued_update_ = Update<T>();
 };
 
 /**
