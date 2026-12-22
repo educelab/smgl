@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "smgl/Graph.hpp"
+#include "smgl/Graphviz.hpp"
 #include "smgl/Metadata.hpp"
 #include "smgl/TestLib.hpp"
 #include "smgl/filesystem.hpp"
@@ -861,4 +862,16 @@ TEST_F(LazyLoad, WorkingDirectoryChange)
     EXPECT_NO_THROW(result = b->out.val());
     fs::current_path(cwd);
     EXPECT_EQ(result, 13);
+}
+
+TEST_F(LazyLoad, WriteDotFileDoesNotLoad)
+{
+    load();
+    WriteDotFile(dir / "graph.dot", g);
+    EXPECT_EQ(LazyNode::loads, 0);
+
+    // Labels still show the saved metadata
+    std::ifstream f((dir / "graph.dot").string());
+    std::string dot{std::istreambuf_iterator<char>(f), {}};
+    EXPECT_NE(dot.find("other: 10"), std::string::npos);
 }

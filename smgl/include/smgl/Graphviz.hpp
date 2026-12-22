@@ -316,7 +316,12 @@ private:
     std::vector<std::vector<Uuid>> rankSame_;
 };
 
-/** @brief Write Graph to a file in the Graphviz Dot format */
+/**
+ * @brief Write Graph to a file in the Graphviz Dot format
+ *
+ * Nodes which haven't been loaded (see LoadMode::Lazy) are not loaded. Their
+ * labels show the metadata from the graph file instead.
+ */
 void WriteDotFile(
     const filesystem::path& path,
     const Graph& g,

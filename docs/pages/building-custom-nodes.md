@@ -199,9 +199,9 @@ private:
 };
 ```
 
-Graphs can be loaded lazily with smgl::LoadMode::Lazy, which delays calling 
-`deserialize_` until a node is first used. Ports handle this automatically, but 
-other public member functions which access the node's state should call 
+Graphs can be loaded lazily with smgl::LoadMode::Lazy, which delays calling
+`deserialize_` until a node is first used. Ports handle this automatically, but
+other public member functions which access the node's state should call
 smgl::Node::load first:
 
 ```{.cpp}

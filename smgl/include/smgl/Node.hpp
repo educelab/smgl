@@ -19,6 +19,10 @@
 namespace smgl
 {
 
+// Pre-declare for Graphviz
+class Graph;
+class GraphStyle;
+
 /**
  * @brief Generic Node class
  *
@@ -274,6 +278,10 @@ private:
     friend class Graph;
     /** Friend: Input checks whether its Node is loading */
     friend class Input;
+    /** Friend function: Graphviz WriteDotFile */
+    friend auto WriteDotFile(
+        const filesystem::path& path, const Graph& g, const GraphStyle& style)
+        -> void;
 
     /** Saved state which has not been loaded */
     struct Deferred {
@@ -291,6 +299,9 @@ private:
      */
     void deserialize_lazy_(
         const Metadata& meta, const filesystem::path& cacheRoot, bool useCache);
+
+    /** Get custom Node metadata for display, without loading the Node */
+    auto display_data_() -> Metadata;
 
     /** Load the Node and port info shared by eager and lazy loading */
     void deserialize_info_(const Metadata& meta);

@@ -160,6 +160,14 @@ void Node::load()
 
 auto Node::isLoaded() const -> bool { return deferred_ == nullptr; }
 
+auto Node::display_data_() -> Metadata
+{
+    if (not isLoaded()) {
+        return deferred_->data;
+    }
+    return serialize(false, "")["data"];
+}
+
 auto Node::can_reuse_deferred_(
     bool useCache, const filesystem::path& nodeCache) const -> bool
 {
