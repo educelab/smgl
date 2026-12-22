@@ -781,6 +781,22 @@ TEST_F(LazyLoad, QueuedValueIsNotOverwritten)
     EXPECT_EQ(b->state(), Node::State::Idle);
 }
 
+TEST_F(LazyLoad, SavedAsStale)
+{
+    // Assigned, but not updated before saving
+    load(LoadMode::Eager);
+    a->in = 5;
+    Graph::Save(path, g, true);
+    LazyNode::loads = 0;
+
+    load();
+    EXPECT_EQ(a->state(), Node::State::Ready);
+    EXPECT_EQ(LazyNode::loads, 0);
+    g.update();
+    EXPECT_EQ(a->out.val(), 7);
+    EXPECT_EQ(b->out.val(), 17);
+}
+
 TEST_F(LazyLoad, FailedLoadCanBeRetried)
 {
     load();

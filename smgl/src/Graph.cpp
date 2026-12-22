@@ -258,14 +258,15 @@ auto Graph::Load(const fs::path& path, LoadMode mode) -> Graph
     // Load the nodes
     LogDebug("[Graph::Load]", "Loading nodes");
     for (const auto& node : meta["nodes"].items()) {
-        auto nodeMeta = node.value();
+        auto& nodeMeta = node.value();
         // Construct the node
         auto type = nodeMeta["type"].get<std::string>();
         auto n = CreateNode(type);
 
         // Load the node state
         if (mode == LoadMode::Lazy) {
-            n->deserialize_lazy_(nodeMeta, cacheDir, meta.contains("cacheDir"));
+            n->deserialize_lazy_(
+                std::move(nodeMeta), cacheDir, meta.contains("cacheDir"));
         } else {
             n->deserialize(nodeMeta, cacheDir);
         }

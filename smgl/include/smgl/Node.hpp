@@ -296,10 +296,7 @@ private:
      * called. `useCache` is whether `meta` was saved with caching enabled.
      */
     void deserialize_lazy_(
-        const Metadata& meta, const filesystem::path& cacheRoot, bool useCache);
-
-    /** Get custom Node metadata for display, without loading the Node */
-    auto display_data_() -> Metadata;
+        Metadata meta, const filesystem::path& cacheRoot, bool useCache);
 
     /** Load the Node and port info shared by eager and lazy loading */
     void deserialize_info_(const Metadata& meta);
@@ -405,9 +402,6 @@ private:
     /** Whether inputs have changed since the last successful update */
     auto is_stale_() const -> bool;
 
-    /** Whether any input has a value to be applied on the next update */
-    auto has_queued_input_() const -> bool;
-
     /** Notify output ports of this Node's update state */
     void notify_output_ports_(Port::State s);
 
@@ -439,8 +433,6 @@ private:
     bool stale_{false};
     /** Saved state waiting to be loaded. Null if the Node is loaded. */
     std::shared_ptr<const Deferred> deferred_;
-    /** Deferred state is currently being loaded */
-    bool loading_{false};
 };
 
 namespace detail

@@ -366,12 +366,14 @@ void smgl::WriteDotFile(
     // Write node and its connections
     dot << "node [shape=plain];\n";
     for (const auto& n : g.nodes_) {
-        // Data is only available for registered nodes
+        // Use saved metadata instead of loading the node
+        const auto& node = n.second;
         Metadata data;
-        if (IsRegistered(n.second)) {
-            data = n.second->display_data_();
+        if (IsRegistered(node)) {
+            data = node->isLoaded() ? node->serialize_(false, "")
+                                    : node->deferred_->data;
         }
-        WriteNode(dot, n.second, data, style);
+        WriteNode(dot, node, data, style);
     }
 
     // Write rank info
