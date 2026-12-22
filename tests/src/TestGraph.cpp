@@ -565,3 +565,32 @@ TEST(Graph, NestedNodeUpdateIsIgnored)
     EXPECT_EQ(node->sum, 1);
     EXPECT_EQ(node->state(), Node::State::Idle);
 }
+
+TEST(Graph, LoadCacheFromOtherDirectory)
+{
+    using CacheNode = test::StringCachingNode;
+    RegisterNodes(SMGL_NODE(smgl::test::StringCachingNode));
+
+    // Graph file is not in the working directory
+    fs::path dir{"TestGraph_LoadCacheFromOtherDirectory"};
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+
+    for (auto type : {CacheType::Subdirectory, CacheType::Adjacent}) {
+        Graph g;
+        g.setCacheType(type);
+        auto node = g.insertNode<CacheNode>();
+        node->value = std::string("cached value");
+        g.update();
+        Graph::Save(dir / "graph.json", g, true);
+
+        // Write the loaded value back out to check it
+        auto clone = Graph::Load(dir / "graph.json");
+        EXPECT_EQ(clone.cacheType(), type);
+        Graph::Save(dir / "clone.json", clone, true);
+        auto uuid = node->uuid().string();
+        EXPECT_EQ(LoadCachedValue(dir / "clone.json", uuid), "cached value");
+    }
+
+    DeregisterNode<CacheNode>();
+}
