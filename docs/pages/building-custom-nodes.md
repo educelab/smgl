@@ -199,6 +199,18 @@ private:
 };
 ```
 
+Graphs can be loaded lazily with smgl::LoadMode::Lazy, which delays calling 
+`deserialize_` until a node is first used. Ports handle this automatically, but 
+other public member functions which access the node's state should call 
+smgl::Node::load first:
+
+```{.cpp}
+T getResult() {
+    load();
+    return res_;
+}
+```
+
 ### Complete code
 Below is a full implementation of a templated SumNode:
 

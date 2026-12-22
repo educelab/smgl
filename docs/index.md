@@ -151,6 +151,9 @@ g.update();
 
 // Load graph from file
 auto gClone = smgl::Graph::Load("CachedGraph.json");
+
+// Or only load each node's data when it's first used
+auto gLazy = smgl::Graph::Load("CachedGraph.json", smgl::LoadMode::Lazy);
 ```
 
 ### Graph Visualization

@@ -134,6 +134,21 @@ public:
      */
     void deserialize(const Metadata& meta, const filesystem::path& cacheRoot);
 
+    /**
+     * @brief Load the Node's saved state if it hasn't been loaded yet
+     *
+     * Only has an effect on Nodes from a Graph loaded with LoadMode::Lazy.
+     * Ports and update() call this automatically. Custom member functions which
+     * access the Node's state directly should call it first.
+     *
+     * If loading fails, the exception is propagated and loading is attempted
+     * again on the next call.
+     */
+    void load();
+
+    /** @brief Whether the Node's saved state has been loaded */
+    auto isLoaded() const -> bool;
+
     /** @brief Get registered InputPort info */
     auto getInputPortsInfo() const -> std::vector<Info>;
 
@@ -255,6 +270,35 @@ protected:
     std::function<bool()> usesCacheDir;
 
 private:
+    /** Friend: Graph defers loading of Nodes */
+    friend class Graph;
+    /** Friend: Input checks whether its Node is loading */
+    friend class Input;
+
+    /** Saved state which has not been loaded */
+    struct Deferred {
+        /** Custom Node metadata */
+        Metadata data;
+        /** Absolute path to this Node's cache directory */
+        filesystem::path cacheDir;
+        /** Whether data was saved with caching enabled */
+        bool useCache;
+    };
+
+    /**
+     * Like deserialize(), but custom state is not loaded until load() is
+     * called. `useCache` is whether `meta` was saved with caching enabled.
+     */
+    void deserialize_lazy_(
+        const Metadata& meta, const filesystem::path& cacheRoot, bool useCache);
+
+    /** Load the Node and port info shared by eager and lazy loading */
+    void deserialize_info_(const Metadata& meta);
+
+    /** Whether the unloaded state can be saved again without loading it */
+    auto can_reuse_deferred_(
+        bool useCache, const filesystem::path& nodeCache) const -> bool;
+
     /**
      * @brief Serialize the Node's state to Metadata
      *
@@ -349,6 +393,9 @@ private:
     /** Whether inputs have changed since the last successful update */
     auto is_stale_() const -> bool;
 
+    /** Whether any input has a value to be applied on the next update */
+    auto has_queued_input_() const -> bool;
+
     /** Notify output ports of this Node's update state */
     void notify_output_ports_(Port::State s);
 
@@ -378,6 +425,10 @@ private:
     State state_{State::Idle};
     /** Inputs have been received but results haven't been sent to outputs */
     bool stale_{false};
+    /** Saved state waiting to be loaded. Null if the Node is loaded. */
+    std::shared_ptr<const Deferred> deferred_;
+    /** Deferred state is currently being loaded */
+    bool loading_{false};
 };
 
 namespace detail

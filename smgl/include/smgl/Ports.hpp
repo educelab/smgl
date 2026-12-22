@@ -120,6 +120,8 @@ protected:
     explicit Port(State s);
     /** Default destructor */
     virtual ~Port() = default;
+    /** Load the parent node's saved state if it hasn't been loaded yet */
+    void load_parent_();
     /** Current state */
     State state_{State::Idle};
     /** Parent node */
@@ -161,6 +163,9 @@ protected:
 
     /** Whether the parent node is currently updating */
     bool parent_updating_() const;
+
+    /** Whether the parent node is currently loading its saved state */
+    bool parent_loading_() const;
 
     /** Pointer to connected output port */
     Output* src_{nullptr};

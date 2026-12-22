@@ -36,6 +36,13 @@ auto Port::state() const -> Port::State { return state_; }
 
 void Port::setState(State s) { state_ = s; }
 
+void Port::load_parent_()
+{
+    if (parent_) {
+        parent_->load();
+    }
+}
+
 //////////////////
 ///// Output /////
 //////////////////
@@ -71,6 +78,11 @@ auto Input::changed() const -> bool { return changed_; }
 auto Input::parent_updating_() const -> bool
 {
     return parent_ and parent_->state() == Node::State::Updating;
+}
+
+auto Input::parent_loading_() const -> bool
+{
+    return parent_ and parent_->loading_;
 }
 
 void Input::connect(Output* op)

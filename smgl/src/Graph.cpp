@@ -213,7 +213,7 @@ void Graph::Save(const fs::path& path, const Graph& g, bool writeCache)
     WriteMetadata(path, meta);
 }
 
-auto Graph::Load(const fs::path& path) -> Graph
+auto Graph::Load(const fs::path& path, LoadMode mode) -> Graph
 {
     // Load the metadata
     LogDebug("[Graph::Load]", "Loading graph metadata");
@@ -264,7 +264,11 @@ auto Graph::Load(const fs::path& path) -> Graph
         auto n = CreateNode(type);
 
         // Load the node state
-        n->deserialize(nodeMeta, cacheDir);
+        if (mode == LoadMode::Lazy) {
+            n->deserialize_lazy_(nodeMeta, cacheDir, meta.contains("cacheDir"));
+        } else {
+            n->deserialize(nodeMeta, cacheDir);
+        }
 
         // Add to the graph
         g.insertNode(n);

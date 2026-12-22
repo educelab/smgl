@@ -20,6 +20,11 @@ void Node::update()
         return;
     }
 
+    // Load before inputs are applied, but only if there's something to do
+    if (not isLoaded() and (is_stale_() or has_queued_input_())) {
+        load();
+    }
+
     // Restore the state on exit, even if the update throws
     struct StateGuard {
         State& state;
@@ -56,6 +61,14 @@ void Node::update()
 auto Node::serialize(bool useCache, const filesystem::path& cacheRoot)
     -> Metadata
 {
+    // Unchanged data doesn't need to be loaded just to save it again.
+    // Otherwise, load first since usesCacheDir() can depend on the state.
+    auto nodeCache = cacheRoot / uuid_.string();
+    const auto reuse = can_reuse_deferred_(useCache, nodeCache);
+    if (not reuse) {
+        load();
+    }
+
     LogDebug("[Node::serialize]", "Building metadata");
     Metadata meta;
     meta["type"] = NodeName(this);
@@ -68,8 +81,7 @@ auto Node::serialize(bool useCache, const filesystem::path& cacheRoot)
     useCache &= usesCacheDir();
 
     // Construct the cache dir if needed
-    auto nodeCache = cacheRoot / uuid_.string();
-    if (useCache and not filesystem::exists(nodeCache)) {
+    if (useCache and not reuse and not filesystem::exists(nodeCache)) {
         LogDebug(
             "[Node::serialize]",
             "Creating cache directory:", nodeCache.string());
@@ -88,6 +100,12 @@ auto Node::serialize(bool useCache, const filesystem::path& cacheRoot)
         meta["outputPorts"][op.first] = op.second->serialize();
     }
 
+    if (reuse) {
+        LogDebug("[Node::serialize]", "Reusing unloaded data");
+        meta["data"] = deferred_->data;
+        return meta;
+    }
+
     // Serialize the node
     LogDebug("[Node::serialize]", "Serializing child class");
     meta["data"] = serialize_(useCache, nodeCache);
@@ -96,6 +114,62 @@ auto Node::serialize(bool useCache, const filesystem::path& cacheRoot)
 }
 
 void Node::deserialize(const Metadata& meta, const filesystem::path& cacheRoot)
+{
+    deserialize_info_(meta);
+    deferred_.reset();
+
+    // Load custom node state
+    auto nodeCache = cacheRoot / uuid_.string();
+    LogDebug("[Node::deserialize]", "Cache directory:", nodeCache.string());
+    LogDebug("[Node::deserialize]", "Deserializing child class");
+    deserialize_(meta["data"], nodeCache);
+}
+
+void Node::deserialize_lazy_(
+    const Metadata& meta, const filesystem::path& cacheRoot, bool useCache)
+{
+    deserialize_info_(meta);
+
+    // The working directory could change before the data is loaded
+    auto nodeCache = filesystem::absolute(cacheRoot / uuid_.string());
+    LogDebug("[Node::deserialize]", "Deferring load:", nodeCache.string());
+    deferred_ = std::make_shared<const Deferred>(
+        Deferred{meta["data"], nodeCache, useCache});
+}
+
+void Node::load()
+{
+    // Ignore nested calls, e.g. from ports used in deserialize_
+    if (isLoaded() or loading_) {
+        return;
+    }
+
+    struct LoadingGuard {
+        bool& loading;
+        ~LoadingGuard() { loading = false; }
+    };
+    LoadingGuard guard{loading_};
+    loading_ = true;
+
+    LogDebug("[Node::load]", "Loading node:", uuid_.string());
+    deserialize_(deferred_->data, deferred_->cacheDir);
+
+    // Only clear on success so that a failed load can be retried
+    deferred_.reset();
+}
+
+auto Node::isLoaded() const -> bool { return deferred_ == nullptr; }
+
+auto Node::can_reuse_deferred_(
+    bool useCache, const filesystem::path& nodeCache) const -> bool
+{
+    // Data can refer to files in the cache, so the cache has to match
+    return not isLoaded() and useCache == deferred_->useCache and
+           filesystem::weakly_canonical(filesystem::absolute(nodeCache)) ==
+               filesystem::weakly_canonical(deferred_->cacheDir);
+}
+
+void Node::deserialize_info_(const Metadata& meta)
 {
     uuid_ = Uuid::FromString(meta["uuid"].get<std::string>());
     LogDebug("[Node::deserialize]", "Node:", uuid_.string());
@@ -114,12 +188,6 @@ void Node::deserialize(const Metadata& meta, const filesystem::path& cacheRoot)
         LoadAndRegisterPort(
             n.key(), n.value(), outputs_by_uuid_, outputs_by_name_);
     }
-
-    // Load custom node state
-    auto nodeCache = cacheRoot / meta["uuid"].get<std::string>();
-    LogDebug("[Node::serialize]", "Cache directory:", nodeCache.string());
-    LogDebug("[Node::serialize]", "Deserializing child class");
-    deserialize_(meta["data"], nodeCache);
 }
 
 auto Node::getInputPort(const Uuid& uuid) -> Input&
@@ -255,6 +323,16 @@ auto Node::is_stale_() const -> bool
         stale |= p.second->changed();
     }
     return stale;
+}
+
+auto Node::has_queued_input_() const -> bool
+{
+    for (const auto& p : inputs_by_name_) {
+        if (p.second->state() == Port::State::Queued) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void Node::notify_output_ports_(Port::State s)
