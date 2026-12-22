@@ -26,10 +26,6 @@ InputPort<T>::InputPort(Obj* obj, ObjMemberFn&& fn)
 template <typename T>
 void InputPort<T>::post(const Update<T>& u)
 {
-    // Values posted while loading are older than anything already queued
-    if (pending_ and parent_loading_()) {
-        return;
-    }
     // TODO: Lock the queue
     queued_update_ = u;
     pending_ = true;
@@ -42,11 +38,6 @@ void InputPort<T>::post(T v, bool immediate)
     // Don't modify the target while the parent might be using it
     if (not immediate or parent_updating_()) {
         post(Update<T>{v});
-        return;
-    }
-    // Values assigned while loading are older than anything already queued
-    if (pending_ and parent_loading_()) {
-        target_(v);
         return;
     }
     // Load first so that saved state doesn't overwrite the new value

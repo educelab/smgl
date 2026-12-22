@@ -168,9 +168,9 @@ public:
      *
      * With LoadMode::Lazy, a Node's saved state is loaded the first time that
      * one of its outputs is read, one of its inputs is assigned, or it needs to
-     * be updated. Missing or corrupt cache files are not reported until then,
-     * and cache files must not be moved or modified in the meantime. See
-     * Node::load to load a Node manually.
+     * be updated. Missing or corrupt files are not reported until then, and
+     * files used by the Node, cached or not, must not be moved or modified in
+     * the meantime. See Node::load to load a Node manually.
      *
      * @param path Path to input file in the JSON format
      * @param mode When to load the saved state of each Node

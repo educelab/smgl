@@ -139,7 +139,7 @@ void Node::deserialize_lazy_(
 
 void Node::load()
 {
-    // Ignore nested calls, e.g. from ports used in deserialize_
+    // Ignore nested calls, e.g. from member functions used in deserialize_
     if (isLoaded() or loading_) {
         return;
     }

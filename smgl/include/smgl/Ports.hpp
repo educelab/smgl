@@ -164,9 +164,6 @@ protected:
     /** Whether the parent node is currently updating */
     bool parent_updating_() const;
 
-    /** Whether the parent node is currently loading its saved state */
-    bool parent_loading_() const;
-
     /** Pointer to connected output port */
     Output* src_{nullptr};
     /** A posted value is waiting to be applied to the target */

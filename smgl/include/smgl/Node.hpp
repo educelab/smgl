@@ -276,8 +276,6 @@ protected:
 private:
     /** Friend: Graph defers loading of Nodes */
     friend class Graph;
-    /** Friend: Input checks whether its Node is loading */
-    friend class Input;
     /** Friend function: Graphviz WriteDotFile */
     friend auto WriteDotFile(
         const filesystem::path& path, const Graph& g, const GraphStyle& style)
@@ -362,6 +360,9 @@ private:
      * The Metadata argument `data` is one produced by the serialize_(). If that
      * method was called with `useCache == true`, then `cacheDir` should point
      * to the same node cache directory.
+     *
+     * This method should only restore the Node's own state. It should not use
+     * ports or call update(), since the Node might already be part of a Graph.
      *
      * By default, this method does nothing. Child classes of Node wishing to
      * make use of the smgl serialization behavior should override both

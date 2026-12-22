@@ -645,7 +645,6 @@ public:
     InputPort<int> other{&other_};
     OutputPort<int> out{&out_};
     static int loads;
-    static bool assignPorts;
 
 private:
     auto serialize_(bool useCache, const fs::path& dir) -> Metadata override
@@ -662,13 +661,8 @@ private:
     void deserialize_(const Metadata& m, const fs::path& dir) override
     {
         loads++;
-        if (assignPorts) {
-            in = m["in"].get<int>();
-            other(m["other"].get<int>());
-        } else {
-            in_ = m["in"].get<int>();
-            other_ = m["other"].get<int>();
-        }
+        in_ = m["in"].get<int>();
+        other_ = m["other"].get<int>();
         if (m.contains("out")) {
             out_ = m["out"].get<int>();
         } else {
@@ -677,8 +671,8 @@ private:
                 throw std::runtime_error("Missing cache");
             }
         }
-        // Using a port while loading must not recurse
-        out.val();
+        // Must not recurse
+        load();
     }
 
     int in_{0};
@@ -686,7 +680,6 @@ private:
     int out_{0};
 };
 int LazyNode::loads{0};
-bool LazyNode::assignPorts{false};
 
 // Saves a two node graph: (1 + 2) -> (3 + 10)
 class LazyLoad : public ::testing::Test
@@ -713,14 +706,9 @@ protected:
         aID = a->uuid();
         bID = b->uuid();
         LazyNode::loads = 0;
-        LazyNode::assignPorts = false;
     }
 
-    void TearDown() override
-    {
-        LazyNode::assignPorts = false;
-        DeregisterNode<LazyNode>();
-    }
+    void TearDown() override { DeregisterNode<LazyNode>(); }
 
     void load(LoadMode mode = LoadMode::Lazy)
     {
@@ -782,19 +770,15 @@ TEST_F(LazyLoad, AssignmentIsNotOverwritten)
 
 TEST_F(LazyLoad, QueuedValueIsNotOverwritten)
 {
-    // Also when deserialize_ assigns values with the ports
-    for (auto assign : {false, true}) {
-        LazyNode::assignPorts = assign;
-        load();
-        a->in(5);
-        a->other(6);
-        EXPECT_FALSE(a->isLoaded());
-        g.update();
-        EXPECT_EQ(a->out.val(), 11);
-        EXPECT_EQ(b->out.val(), 21);
-        EXPECT_EQ(a->state(), Node::State::Idle);
-        EXPECT_EQ(b->state(), Node::State::Idle);
-    }
+    load();
+    a->in(5);
+    a->other(6);
+    EXPECT_FALSE(a->isLoaded());
+    g.update();
+    EXPECT_EQ(a->out.val(), 11);
+    EXPECT_EQ(b->out.val(), 21);
+    EXPECT_EQ(a->state(), Node::State::Idle);
+    EXPECT_EQ(b->state(), Node::State::Idle);
 }
 
 TEST_F(LazyLoad, FailedLoadCanBeRetried)
