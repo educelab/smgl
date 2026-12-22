@@ -241,6 +241,11 @@ auto Graph::Load(const fs::path& path) -> Graph
             cacheDir = path.parent_path();
         } else {
             g.cacheType_ = CacheType::Subdirectory;
+            // Relative paths are relative to the graph file. Absolute paths are
+            // kept as is, since some Boost versions would append them.
+            if (cacheDir.is_relative()) {
+                cacheDir = path.parent_path() / cacheDir;
+            }
         }
     } else {
         cacheDir = path.parent_path();
