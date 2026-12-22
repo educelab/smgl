@@ -28,18 +28,23 @@ void InputPort<T>::post(const Update<T>& u)
 {
     // TODO: Lock the queue
     queued_update_ = u;
-    queued_update_.tick = last_updated_ + 1;
+    pending_ = true;
     state_ = State::Queued;
 }
 
-// For testing purposes only
 template <typename T>
 void InputPort<T>::post(T v, bool immediate)
 {
-    post(Update<T>{v, 0});
-    if (immediate) {
-        update();
+    if (not immediate) {
+        post(Update<T>{v});
+        return;
     }
+    target_(v);
+    queued_update_ = Update<T>{};
+    pending_ = false;
+    // Stay queued so that the parent node knows it's stale
+    changed_ = true;
+    state_ = State::Queued;
 }
 
 template <typename T>
@@ -57,7 +62,7 @@ void InputPort<T>::operator()(T v, bool immediate)
 template <typename T>
 auto InputPort<T>::operator=(T v) -> InputPort<T>&
 {
-    post(v, false);
+    post(v, true);
     return *this;
 }
 
@@ -73,19 +78,25 @@ template <typename T>
 auto InputPort<T>::update() -> bool
 {
     // TODO: Lock the queue
-    if (queued_update_.tick > last_updated_) {
-        target_(queued_update_.val);
-        last_updated_ = queued_update_.tick;
-        state_ = State::Idle;
-        return true;
+    if (not pending_ and not changed_) {
+        return false;
     }
-    return false;
+    if (pending_) {
+        target_(queued_update_.val);
+        // Don't keep the consumed value alive
+        queued_update_ = Update<T>{};
+    }
+    pending_ = false;
+    changed_ = false;
+    state_ = State::Idle;
+    return true;
 }
 
 template <typename T>
 void InputPort<T>::notify(State s)
 {
-    last_updated_++;
+    // Source is recomputing, so any posted value is out of date
+    pending_ = false;
     state_ = s;
 }
 

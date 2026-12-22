@@ -1,3 +1,5 @@
+#include <memory>
+
 #include <gtest/gtest.h>
 
 #include "smgl/Ports.hpp"
@@ -228,4 +230,88 @@ TEST(Ports, AutoDisconnect)
     // Connections should have been severed
     EXPECT_EQ(outGood.numConnections(), 0);
     EXPECT_EQ(inGood.numConnections(), 0);
+}
+
+TEST(InputPort, ConstantAssignmentIsImmediate)
+{
+    int target = 0;
+    InputPort<int> port(&target);
+
+    // Discards the previously posted value
+    port.post(1);
+    port = 2;
+    EXPECT_EQ(target, 2);
+    EXPECT_EQ(port.state(), Port::State::Queued);
+
+    // Reports the change exactly once
+    EXPECT_TRUE(port.update());
+    EXPECT_EQ(target, 2);
+    EXPECT_EQ(port.state(), Port::State::Idle);
+    EXPECT_FALSE(port.update());
+}
+
+TEST(InputPort, ImmediateCallsTargetOnce)
+{
+    int calls = 0;
+    InputPort<int> port([&calls](int) { calls++; });
+    port = 1;
+    port.update();
+    EXPECT_EQ(calls, 1);
+}
+
+TEST(InputPort, NotifyDiscardsPostedValue)
+{
+    int target = 0;
+    InputPort<int> port(&target);
+    port.post(1);
+    port.notify(Port::State::Waiting);
+    EXPECT_FALSE(port.update());
+    EXPECT_EQ(target, 0);
+
+    // Values posted after the notification are always accepted
+    port.post(2);
+    EXPECT_TRUE(port.update());
+    EXPECT_EQ(target, 2);
+}
+
+TEST(InputPort, ReleasesConsumedValue)
+{
+    std::shared_ptr<int> target;
+    InputPort<std::shared_ptr<int>> port(&target);
+    port.post(std::make_shared<int>(1));
+    port.update();
+    EXPECT_EQ(target.use_count(), 1);
+}
+
+TEST(Ports, ReconnectReplacesSource)
+{
+    OutputPort<int> first(1);
+    OutputPort<int> second(2);
+    {
+        int result{0};
+        InputPort<int> target(&result);
+        connect(first, target);
+        connect(second, target);
+        EXPECT_EQ(first.numConnections(), 0);
+        EXPECT_EQ(second.numConnections(), 1);
+
+        // Old source should no longer update target
+        second.update();
+        first.update();
+        target.update();
+        EXPECT_EQ(result, 2);
+    }
+    EXPECT_EQ(second.numConnections(), 0);
+}
+
+TEST(Ports, DisconnectClearsWaiting)
+{
+    int result{0};
+    OutputPort<int> source(1);
+    InputPort<int> target(&result);
+    connect(source, target);
+    source.notify(Port::State::Waiting);
+    EXPECT_EQ(target.state(), Port::State::Waiting);
+    disconnect(source, target);
+    EXPECT_EQ(target.state(), Port::State::Idle);
 }

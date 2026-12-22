@@ -64,12 +64,25 @@ auto Input::getConnections() const -> std::vector<Connection>
 
 auto Input::numConnections() const -> size_t { return (src_) ? 1 : 0; }
 
-void Input::connect(Output* op) { src_ = op; }
+void Input::connect(Output* op)
+{
+    // Inputs only have one source, so sever any existing connection
+    if (src_ and src_ != op) {
+        auto* old = src_;
+        old->disconnect(this);
+        disconnect(old);
+    }
+    src_ = op;
+}
 
 void Input::disconnect(Output* op)
 {
     if (src_ and src_ == op) {
         src_ = nullptr;
+        // The old source can no longer resolve a waiting state
+        if (state_ == State::Waiting) {
+            state_ = changed_ ? State::Queued : State::Idle;
+        }
     }
 }
 

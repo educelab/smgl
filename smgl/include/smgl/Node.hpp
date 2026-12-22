@@ -102,6 +102,9 @@ public:
      * Accepts any queued updates from registered InputPorts, computes a new
      * result as needed, and signals OutputPort connections with updated
      * results.
+     *
+     * If compute throws, the exception is propagated and the Node remains
+     * ready so that it will be recomputed on the next call.
      */
     void update();
 
@@ -337,10 +340,10 @@ private:
         const Metadata& data, const filesystem::path& cacheDir);
 
     /**
-     * Receive all queued updates on registered InputPorts. Returns true if any
-     * port successfully updates.
+     * Receive all queued updates on registered InputPorts. Marks the Node as
+     * stale if any port successfully updates.
      */
-    auto update_input_ports_() -> bool;
+    void update_input_ports_();
 
     /** Notify output ports of this Node's update state */
     void notify_output_ports_(Port::State s);
@@ -369,6 +372,8 @@ private:
     std::map<std::string, Output*> outputs_by_name_;
     /** Current Node state */
     State state_{State::Idle};
+    /** Inputs have been received but not successfully computed */
+    bool stale_{false};
 };
 
 namespace detail

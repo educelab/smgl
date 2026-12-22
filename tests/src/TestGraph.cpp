@@ -1,6 +1,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <stdexcept>
 #include <typeinfo>
 #include <vector>
 
@@ -359,4 +360,64 @@ TEST(Graph, Scheduling)
     // Sum Op must be final node
     auto schedule = Graph::Schedule(g);
     EXPECT_EQ(schedule[2]->uuid(), finalID);
+}
+
+TEST(Graph, ImmediateAssignmentRecomputes)
+{
+    Graph g;
+    auto sumOp = g.insertNode<test::AdditionNode<int>>();
+    auto sink = g.insertNode<test::ClassWrapperNode<int>>();
+    connect(sumOp->result, sink->set);
+    sumOp->lhs = 1;
+    sumOp->rhs = 1;
+    g.update();
+    EXPECT_EQ(sink->get(), 2);
+
+    sumOp->lhs = 10;
+    g.update();
+    EXPECT_EQ(sink->get(), 11);
+
+    sumOp->rhs.post(10, true);
+    g.update();
+    EXPECT_EQ(sink->get(), 20);
+}
+
+namespace
+{
+struct ThrowingNode : public Node {
+    int value{0};
+    bool fail{true};
+    InputPort<int> in{&value};
+    OutputPort<int> out{&value};
+
+    ThrowingNode()
+    {
+        registerPort("in", in);
+        registerPort("out", out);
+        compute = [this]() {
+            if (fail) {
+                throw std::runtime_error("compute failed");
+            }
+        };
+    }
+};
+}  // namespace
+
+TEST(Graph, RetryAfterComputeThrows)
+{
+    Graph g;
+    auto node = g.insertNode<ThrowingNode>();
+    auto sink = g.insertNode<test::ClassWrapperNode<int>>();
+    connect(node->out, sink->set);
+    node->in = 7;
+
+    EXPECT_THROW(g.update(), std::runtime_error);
+    EXPECT_EQ(g.state(), Graph::State::Idle);
+    EXPECT_EQ(node->state(), Node::State::Ready);
+
+    // Retry without posting any new values
+    node->fail = false;
+    EXPECT_EQ(g.update(), Graph::State::Idle);
+    EXPECT_EQ(sink->get(), 7);
+    EXPECT_EQ(node->state(), Node::State::Idle);
 }

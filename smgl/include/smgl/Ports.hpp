@@ -34,8 +34,6 @@ template <typename T>
 struct Update {
     /** Value of update */
     T val;
-    /** Update tick */
-    std::size_t tick{0};
 };
 
 /** @cond */
@@ -157,8 +155,10 @@ protected:
 
     /** Pointer to connected output port */
     Output* src_{nullptr};
-    /** Tick of last received update */
-    std::size_t last_updated_{0};
+    /** A posted value is waiting to be applied to the target */
+    bool pending_{false};
+    /** The target was assigned directly since the last update() */
+    bool changed_{false};
 
 private:
     /** Friend: smgl::connect */
@@ -244,9 +244,9 @@ public:
     /**
      * @brief Post an update to the port
      *
-     * If `immediate = true`, the target will be updated immediately.
-     *
-     * @warning Should only be used when testing or debugging.
+     * If `immediate = true`, the target is updated immediately and any
+     * previously posted value is discarded. The port remains queued so that the
+     * parent Node still recomputes on its next update.
      */
     void post(T v, bool immediate = false);
 
@@ -256,13 +256,21 @@ public:
     /** @copydoc post(T v, bool immediate = false) */
     void operator()(T v, bool immediate = false);
 
-    /** @copydoc post(T v, bool immediate = false) */
+    /**
+     * @brief Immediately assign a constant value to the port's target
+     *
+     * Equivalent to `post(v, true)`.
+     */
     InputPort<T>& operator=(T v);
 
     /** @copydoc smgl::connect() */
     InputPort<T>& operator=(Output& op) override;
 
-    /** @brief Update the target with the most recently posted update */
+    /**
+     * @brief Update the target with the most recently posted update
+     *
+     * Returns true if the target has changed since the last call.
+     */
     bool update() override;
 
     /** @brief Receive a state update from a connected port */

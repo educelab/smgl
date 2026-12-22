@@ -16,7 +16,8 @@ void Node::update()
 {
     // Check if inputs have updated
     LogDebug("[Node::update]", "Updating input ports");
-    if (!update_input_ports_()) {
+    update_input_ports_();
+    if (not stale_) {
         LogDebug("[Node::update]", "Ports have no updates");
         return;
     }
@@ -28,6 +29,7 @@ void Node::update()
         LogDebug("[Node::update]", "Calling compute");
         compute();
     }
+    stale_ = false;
 
     // Update outputs
     LogDebug("[Node::update]", "Updating output ports");
@@ -186,7 +188,7 @@ auto Node::state() -> Node::State
     }
 
     // Check state of input ports
-    auto queued = false;
+    auto queued = stale_;
     for (const auto& ip : inputs_by_name_) {
         auto status = ip.second->state();
 
@@ -218,13 +220,11 @@ void Node::deserialize_(const Metadata& data, const filesystem::path& cacheDir)
 {
 }
 
-auto Node::update_input_ports_() -> bool
+void Node::update_input_ports_()
 {
-    auto res = false;
     for (const auto& p : inputs_by_name_) {
-        res |= p.second->update();
+        stale_ |= p.second->update();
     }
-    return res;
 }
 
 void Node::notify_output_ports_(Port::State s)
