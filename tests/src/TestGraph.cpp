@@ -594,3 +594,32 @@ TEST(Graph, LoadCacheFromOtherDirectory)
 
     DeregisterNode<CacheNode>();
 }
+
+TEST(Graph, LoadCacheFromAbsolutePath)
+{
+    using CacheNode = test::StringCachingNode;
+    RegisterNodes(SMGL_NODE(smgl::test::StringCachingNode));
+
+    fs::path dir{"TestGraph_LoadCacheFromAbsolutePath"};
+    fs::remove_all(dir);
+    fs::create_directories(dir / "moved");
+
+    Graph g;
+    auto node = g.insertNode<CacheNode>();
+    node->value = std::string("cached value");
+    g.update();
+    Graph::Save(dir / "graph.json", g, true);
+
+    // Move the graph file away from its cache
+    auto meta = LoadMetadata(dir / "graph.json");
+    meta["cacheDir"] = fs::absolute(dir / "graph_cache").string();
+    WriteMetadata(dir / "moved" / "graph.json", meta);
+
+    // Write the loaded value back out to check it
+    auto clone = Graph::Load(dir / "moved" / "graph.json");
+    Graph::Save(dir / "clone.json", clone, true);
+    auto uuid = node->uuid().string();
+    EXPECT_EQ(LoadCachedValue(dir / "clone.json", uuid), "cached value");
+
+    DeregisterNode<CacheNode>();
+}
