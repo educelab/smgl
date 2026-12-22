@@ -1,5 +1,7 @@
 #include "smgl/Ports.hpp"
 
+#include "smgl/Node.hpp"
+
 using namespace smgl;
 
 ///////////////////////////
@@ -63,6 +65,13 @@ auto Input::getConnections() const -> std::vector<Connection>
 }
 
 auto Input::numConnections() const -> size_t { return (src_) ? 1 : 0; }
+
+auto Input::changed() const -> bool { return changed_; }
+
+auto Input::parent_updating_() const -> bool
+{
+    return parent_ and parent_->state() == Node::State::Updating;
+}
 
 void Input::connect(Output* op)
 {

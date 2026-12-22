@@ -14,6 +14,15 @@ Node::Node(bool usesCacheDir)
 
 void Node::update()
 {
+    // Restore the state on exit, even if compute throws
+    struct StateGuard {
+        State& state;
+        State previous;
+        ~StateGuard() { state = previous; }
+    };
+    StateGuard guard{state_, state_};
+    state_ = State::Updating;
+
     // Check if inputs have updated
     LogDebug("[Node::update]", "Updating input ports");
     update_input_ports_();
@@ -43,6 +52,7 @@ auto Node::serialize(bool useCache, const filesystem::path& cacheRoot)
     Metadata meta;
     meta["type"] = NodeName(this);
     meta["uuid"] = uuid_.string();
+    meta["stale"] = is_stale_();
 
     // Make sure that the Node specifies that it uses the cacheDir
     // This stops the node from reading from a non-existent directory if
@@ -81,6 +91,9 @@ void Node::deserialize(const Metadata& meta, const filesystem::path& cacheRoot)
 {
     uuid_ = Uuid::FromString(meta["uuid"].get<std::string>());
     LogDebug("[Node::deserialize]", "Node:", uuid_.string());
+
+    // Not present in files written by older versions
+    stale_ = meta.value("stale", false);
 
     // Deserialize port info
     LogDebug("[Node::deserialize]", "Loading input ports");
@@ -225,6 +238,15 @@ void Node::update_input_ports_()
     for (const auto& p : inputs_by_name_) {
         stale_ |= p.second->update();
     }
+}
+
+auto Node::is_stale_() const -> bool
+{
+    auto stale = stale_;
+    for (const auto& p : inputs_by_name_) {
+        stale |= p.second->changed();
+    }
+    return stale;
 }
 
 void Node::notify_output_ports_(Port::State s)

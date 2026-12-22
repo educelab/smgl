@@ -1,4 +1,5 @@
 #include <memory>
+#include <stdexcept>
 
 #include <gtest/gtest.h>
 
@@ -314,4 +315,43 @@ TEST(Ports, DisconnectClearsWaiting)
     EXPECT_EQ(target.state(), Port::State::Waiting);
     disconnect(source, target);
     EXPECT_EQ(target.state(), Port::State::Idle);
+}
+
+TEST(InputPort, KeepsValuePostedDuringUpdate)
+{
+    int target{0};
+    InputPort<int>* self{nullptr};
+    InputPort<int> port([&](int v) {
+        target = v;
+        if (v == 1) {
+            self->post(2);
+        }
+    });
+    self = &port;
+
+    port.post(1);
+    EXPECT_TRUE(port.update());
+    EXPECT_EQ(target, 1);
+    EXPECT_EQ(port.state(), Port::State::Queued);
+    EXPECT_TRUE(port.update());
+    EXPECT_EQ(target, 2);
+}
+
+TEST(InputPort, RequeuesValueIfTargetThrows)
+{
+    int target{0};
+    bool fail{true};
+    InputPort<int> port([&](int v) {
+        if (fail) {
+            throw std::runtime_error("target failed");
+        }
+        target = v;
+    });
+
+    port.post(1);
+    EXPECT_THROW(port.update(), std::runtime_error);
+    EXPECT_EQ(port.state(), Port::State::Queued);
+    fail = false;
+    EXPECT_TRUE(port.update());
+    EXPECT_EQ(target, 1);
 }

@@ -1,6 +1,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <functional>
 #include <stdexcept>
 #include <typeinfo>
 #include <vector>
@@ -420,4 +421,87 @@ TEST(Graph, RetryAfterComputeThrows)
     EXPECT_EQ(g.update(), Graph::State::Idle);
     EXPECT_EQ(sink->get(), 7);
     EXPECT_EQ(node->state(), Node::State::Idle);
+}
+
+namespace
+{
+struct HookedSumNode : public Node {
+    int a{0};
+    int b{0};
+    int sum{0};
+    std::function<void()> hook;
+    InputPort<int> lhs{&a};
+    InputPort<int> rhs{&b};
+    OutputPort<int> result{&sum};
+
+    HookedSumNode()
+    {
+        registerPort("lhs", lhs);
+        registerPort("rhs", rhs);
+        registerPort("result", result);
+        compute = [this]() {
+            if (hook) {
+                hook();
+            }
+            sum = a + b;
+        };
+    }
+};
+}  // namespace
+
+TEST(Graph, AssignmentDuringComputeIsQueued)
+{
+    Graph g;
+    auto node = g.insertNode<HookedSumNode>();
+    node->lhs = 1;
+    node->rhs = 1;
+    node->hook = [&node]() {
+        EXPECT_EQ(node->state(), Node::State::Updating);
+        node->lhs = 10;
+        EXPECT_EQ(node->a, 1);
+    };
+    g.update();
+    EXPECT_EQ(node->sum, 2);
+    EXPECT_EQ(node->state(), Node::State::Ready);
+
+    // Assigned value is applied on the next update
+    node->hook = nullptr;
+    g.update();
+    EXPECT_EQ(node->sum, 11);
+}
+
+TEST(Graph, StaleNodeRecomputesAfterLoad)
+{
+    using SumOpNode = test::AdditionNode<int>;
+    RegisterNodes(SMGL_NODE(smgl::test::AdditionNode<int>));
+
+    Graph g;
+    auto sumOp = g.insertNode<SumOpNode>();
+    sumOp->lhs = 1;
+    sumOp->rhs = 1;
+    g.update();
+
+    // Save with a new input but an old result
+    sumOp->lhs = 10;
+    fs::path graphFile{"TestGraph_StaleNode.json"};
+    Graph::Save(graphFile, g);
+    auto stale = Graph::Load(graphFile);
+    auto clone = std::dynamic_pointer_cast<SumOpNode>(stale[sumOp->uuid()]);
+    EXPECT_EQ(clone->state(), Node::State::Ready);
+    stale.update();
+    EXPECT_EQ(clone->result(), 11);
+
+    // Up-to-date nodes stay idle
+    Graph::Save(graphFile, stale);
+    auto fresh = Graph::Load(graphFile);
+    EXPECT_EQ(fresh[sumOp->uuid()]->state(), Node::State::Idle);
+
+    // Files from older versions don't have the stale key
+    auto meta = LoadMetadata(graphFile);
+    meta["nodes"][sumOp->uuid().string()].erase("stale");
+    WriteMetadata(graphFile, meta);
+    auto legacy = Graph::Load(graphFile);
+    EXPECT_EQ(legacy[sumOp->uuid()]->state(), Node::State::Idle);
+
+    DeregisterNode<SumOpNode>();
 }

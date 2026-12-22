@@ -35,16 +35,17 @@ void InputPort<T>::post(const Update<T>& u)
 template <typename T>
 void InputPort<T>::post(T v, bool immediate)
 {
-    if (not immediate) {
+    // Don't modify the target while the parent might be using it
+    if (not immediate or parent_updating_()) {
         post(Update<T>{v});
         return;
     }
-    target_(v);
     queued_update_ = Update<T>{};
     pending_ = false;
     // Stay queued so that the parent node knows it's stale
     changed_ = true;
     state_ = State::Queued;
+    target_(v);
 }
 
 template <typename T>
@@ -81,14 +82,28 @@ auto InputPort<T>::update() -> bool
     if (not pending_ and not changed_) {
         return false;
     }
-    if (pending_) {
-        target_(queued_update_.val);
-        // Don't keep the consumed value alive
-        queued_update_ = Update<T>{};
-    }
+    // Clear the queue first so that values posted by target_ aren't lost
+    const auto hadUpdate = pending_;
+    const auto hadChange = changed_;
+    auto update = std::move(queued_update_);
+    queued_update_ = Update<T>{};
     pending_ = false;
     changed_ = false;
     state_ = State::Idle;
+    if (hadUpdate) {
+        try {
+            target_(update.val);
+        } catch (...) {
+            // Requeue unless a newer value has been posted
+            if (not pending_) {
+                queued_update_ = std::move(update);
+                pending_ = true;
+            }
+            changed_ |= hadChange;
+            state_ = State::Queued;
+            throw;
+        }
+    }
     return true;
 }
 

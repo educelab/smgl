@@ -345,6 +345,9 @@ private:
      */
     void update_input_ports_();
 
+    /** Whether inputs have changed since the last successful compute */
+    auto is_stale_() const -> bool;
+
     /** Notify output ports of this Node's update state */
     void notify_output_ports_(Port::State s);
 

@@ -6,6 +6,7 @@
 #include <functional>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "smgl/Metadata.hpp"
@@ -139,6 +140,11 @@ public:
      */
     std::size_t numConnections() const;
 
+    /**
+     * @brief Whether the target was assigned directly since the last update()
+     */
+    bool changed() const;
+
     /** @copydoc smgl::connect() */
     virtual Input& operator=(Output& op);
 
@@ -152,6 +158,9 @@ protected:
     virtual void connect(Output* op) final;
     /** Disconnect from an output port */
     virtual void disconnect(Output* op) final;
+
+    /** Whether the parent node is currently updating */
+    bool parent_updating_() const;
 
     /** Pointer to connected output port */
     Output* src_{nullptr};
@@ -247,6 +256,9 @@ public:
      * If `immediate = true`, the target is updated immediately and any
      * previously posted value is discarded. The port remains queued so that the
      * parent Node still recomputes on its next update.
+     *
+     * If the parent Node is currently updating, the value is queued for the
+     * next update instead so that inputs don't change during compute.
      */
     void post(T v, bool immediate = false);
 
@@ -259,7 +271,8 @@ public:
     /**
      * @brief Immediately assign a constant value to the port's target
      *
-     * Equivalent to `post(v, true)`.
+     * Equivalent to `post(v, true)`. The value is queued instead if the parent
+     * Node is currently updating.
      */
     InputPort<T>& operator=(T v);
 
