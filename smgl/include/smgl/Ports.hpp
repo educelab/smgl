@@ -120,6 +120,8 @@ protected:
     explicit Port(State s);
     /** Default destructor */
     virtual ~Port() = default;
+    /** Load the parent node's saved state if it hasn't been loaded yet */
+    void load_parent_();
     /** Current state */
     State state_{State::Idle};
     /** Parent node */

@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "smgl/Graph.hpp"
+#include "smgl/Graphviz.hpp"
 #include "smgl/Metadata.hpp"
 #include "smgl/TestLib.hpp"
 #include "smgl/filesystem.hpp"
@@ -622,4 +623,255 @@ TEST(Graph, LoadCacheFromAbsolutePath)
     EXPECT_EQ(LoadCachedValue(dir / "clone.json", uuid), "cached value");
 
     DeregisterNode<CacheNode>();
+}
+
+namespace
+{
+// Counts loads and stores its value in the cache directory
+class LazyNode : public Node
+{
+public:
+    LazyNode() : Node{true}
+    {
+        registerPort("in", in);
+        registerPort("other", other);
+        registerPort("out", out);
+        compute = [this]() { out_ = in_ + other_; };
+        // Looks unused until the node is loaded
+        usesCacheDir = [this]() { return out_ != 0; };
+    }
+
+    InputPort<int> in{&in_};
+    InputPort<int> other{&other_};
+    OutputPort<int> out{&out_};
+    static int loads;
+
+private:
+    auto serialize_(bool useCache, const fs::path& dir) -> Metadata override
+    {
+        Metadata m{{"in", in_}, {"other", other_}, {"out", out_}};
+        if (useCache) {
+            std::ofstream f((dir / "out.txt").string());
+            f << out_;
+            m.erase("out");
+        }
+        return m;
+    }
+
+    void deserialize_(const Metadata& m, const fs::path& dir) override
+    {
+        loads++;
+        in_ = m["in"].get<int>();
+        other_ = m["other"].get<int>();
+        if (m.contains("out")) {
+            out_ = m["out"].get<int>();
+        } else {
+            std::ifstream f((dir / "out.txt").string());
+            if (not(f >> out_)) {
+                throw std::runtime_error("Missing cache");
+            }
+        }
+        // Must not recurse
+        load();
+    }
+
+    int in_{0};
+    int other_{0};
+    int out_{0};
+};
+int LazyNode::loads{0};
+
+// Saves a two node graph: (1 + 2) -> (3 + 10)
+class LazyLoad : public ::testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        RegisterNode<LazyNode>("LazyNode");
+        dir = std::string{"TestGraph_LazyLoad_"} +
+              ::testing::UnitTest::GetInstance()->current_test_info()->name();
+        fs::remove_all(dir);
+        fs::create_directories(dir);
+        path = dir / "graph.json";
+
+        Graph g;
+        auto a = g.insertNode<LazyNode>();
+        auto b = g.insertNode<LazyNode>();
+        connect(a->out, b->in);
+        a->in = 1;
+        a->other = 2;
+        b->other = 10;
+        g.update();
+        Graph::Save(path, g, true);
+        aID = a->uuid();
+        bID = b->uuid();
+        LazyNode::loads = 0;
+    }
+
+    void TearDown() override { DeregisterNode<LazyNode>(); }
+
+    void load(LoadMode mode = LoadMode::Lazy)
+    {
+        g = Graph::Load(path, mode);
+        a = std::static_pointer_cast<LazyNode>(g[aID]);
+        b = std::static_pointer_cast<LazyNode>(g[bID]);
+    }
+
+    fs::path dir;
+    fs::path path;
+    Uuid aID;
+    Uuid bID;
+    Graph g;
+    std::shared_ptr<LazyNode> a;
+    std::shared_ptr<LazyNode> b;
+};
+}  // namespace
+
+TEST_F(LazyLoad, EagerByDefault)
+{
+    g = Graph::Load(path);
+    EXPECT_EQ(LazyNode::loads, 2);
+    EXPECT_TRUE(g[aID]->isLoaded());
+}
+
+TEST_F(LazyLoad, LoadsOnOutputRead)
+{
+    load();
+    g.update();
+    EXPECT_EQ(LazyNode::loads, 0);
+
+    EXPECT_EQ(b->out.val(), 13);
+    EXPECT_EQ(b->out.val(), 13);
+    EXPECT_TRUE(b->isLoaded());
+    EXPECT_FALSE(a->isLoaded());
+    EXPECT_EQ(LazyNode::loads, 1);
+}
+
+TEST_F(LazyLoad, ManualLoad)
+{
+    load();
+    a->load();
+    a->load();
+    EXPECT_TRUE(a->isLoaded());
+    EXPECT_EQ(LazyNode::loads, 1);
+}
+
+TEST_F(LazyLoad, AssignmentIsNotOverwritten)
+{
+    load();
+    a->in = 5;
+    EXPECT_TRUE(a->isLoaded());
+    EXPECT_FALSE(b->isLoaded());
+    g.update();
+    EXPECT_EQ(a->out.val(), 7);
+    EXPECT_EQ(b->out.val(), 17);
+    EXPECT_EQ(LazyNode::loads, 2);
+}
+
+TEST_F(LazyLoad, QueuedValueIsNotOverwritten)
+{
+    load();
+    a->in(5);
+    a->other(6);
+    EXPECT_FALSE(a->isLoaded());
+    g.update();
+    EXPECT_EQ(a->out.val(), 11);
+    EXPECT_EQ(b->out.val(), 21);
+    EXPECT_EQ(a->state(), Node::State::Idle);
+    EXPECT_EQ(b->state(), Node::State::Idle);
+}
+
+TEST_F(LazyLoad, SavedAsStale)
+{
+    // Assigned, but not updated before saving
+    load(LoadMode::Eager);
+    a->in = 5;
+    Graph::Save(path, g, true);
+    LazyNode::loads = 0;
+
+    load();
+    EXPECT_EQ(a->state(), Node::State::Ready);
+    EXPECT_EQ(LazyNode::loads, 0);
+    g.update();
+    EXPECT_EQ(a->out.val(), 7);
+    EXPECT_EQ(b->out.val(), 17);
+}
+
+TEST_F(LazyLoad, FailedLoadCanBeRetried)
+{
+    load();
+    auto file = dir / "graph_cache" / aID.string() / "out.txt";
+    auto moved = dir / "moved.txt";
+    fs::rename(file, moved);
+
+    a->in(5);
+    EXPECT_THROW(a->out.val(), std::runtime_error);
+    EXPECT_THROW(a->in = 6, std::runtime_error);
+    EXPECT_THROW(g.update(), std::runtime_error);
+    EXPECT_FALSE(a->isLoaded());
+
+    // The queued value is kept
+    fs::rename(moved, file);
+    g.update();
+    EXPECT_EQ(a->out.val(), 7);
+    EXPECT_EQ(b->out.val(), 17);
+}
+
+TEST_F(LazyLoad, CachedUpdateReusesUnloadedNodes)
+{
+    load();
+    g.setEnableCache(true);
+    b->other = 20;
+    g.update();
+    EXPECT_FALSE(a->isLoaded());
+    EXPECT_EQ(LazyNode::loads, 1);
+
+    load(LoadMode::Eager);
+    EXPECT_EQ(a->out.val(), 3);
+    EXPECT_EQ(b->out.val(), 23);
+}
+
+TEST_F(LazyLoad, SaveElsewhereLoadsNodes)
+{
+    // Different directory
+    load();
+    fs::create_directories(dir / "copy");
+    Graph::Save(dir / "copy" / "graph.json", g, true);
+    EXPECT_TRUE(a->isLoaded());
+
+    // Without a cache
+    load();
+    Graph::Save(dir / "uncached.json", g, false);
+    EXPECT_TRUE(a->isLoaded());
+
+    // The copies don't depend on the original
+    fs::remove_all(dir / "graph_cache");
+    for (const auto& p : {dir / "copy" / "graph.json", dir / "uncached.json"}) {
+        path = p;
+        load(LoadMode::Eager);
+        EXPECT_EQ(b->out.val(), 13);
+    }
+}
+
+TEST_F(LazyLoad, WorkingDirectoryChange)
+{
+    load();
+    auto cwd = fs::current_path();
+    fs::current_path(dir);
+    int result{0};
+    EXPECT_NO_THROW(result = b->out.val());
+    fs::current_path(cwd);
+    EXPECT_EQ(result, 13);
+}
+
+TEST_F(LazyLoad, WriteDotFileDoesNotLoad)
+{
+    load();
+    WriteDotFile(dir / "graph.dot", g);
+    EXPECT_EQ(LazyNode::loads, 0);
+
+    // Labels still show the saved metadata
+    std::ifstream f((dir / "graph.dot").string());
+    std::string dot{std::istreambuf_iterator<char>(f), {}};
+    EXPECT_NE(dot.find("other: 10"), std::string::npos);
 }

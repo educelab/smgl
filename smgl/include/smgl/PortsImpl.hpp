@@ -40,6 +40,8 @@ void InputPort<T>::post(T v, bool immediate)
         post(Update<T>{v});
         return;
     }
+    // Load first so that saved state doesn't overwrite the new value
+    load_parent_();
     const auto hadUpdate = pending_;
     auto update = std::move(queued_update_);
     queued_update_ = Update<T>();
@@ -93,6 +95,8 @@ auto InputPort<T>::update() -> bool
     if (not pending_ and not changed_) {
         return false;
     }
+    // Load first so that saved state doesn't overwrite the new value
+    load_parent_();
     // Clear the queue first so that values posted by target_ aren't lost
     const auto hadUpdate = pending_;
     const auto hadChange = changed_;
@@ -210,6 +214,7 @@ void OutputPort<T, Args...>::setArgs(Args&&... args)
 template <typename T, typename... Args>
 auto OutputPort<T, Args...>::val() -> T
 {
+    load_parent_();
     return run_(args_);
 }
 template <typename T, typename... Args>

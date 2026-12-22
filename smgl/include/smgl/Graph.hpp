@@ -25,6 +25,14 @@ enum class CacheType {
     Subdirectory
 };
 
+/** @brief When Graph::Load loads the saved state of each Node */
+enum class LoadMode {
+    /** Load everything immediately */
+    Eager = 0,
+    /** Load each Node the first time it's used */
+    Lazy
+};
+
 /**
  * @brief A collection of Nodes for managing pipeline state and serialization
  */
@@ -158,9 +166,17 @@ public:
      * <a href="https://code.cs.uky.edu/csparker247/smgl/-/issues/9">issue
      * #9</a>.
      *
+     * With LoadMode::Lazy, a Node's saved state is loaded the first time that
+     * one of its outputs is read, one of its inputs is assigned, or it needs to
+     * be updated. Missing or corrupt files are not reported until then, and
+     * files used by the Node, cached or not, must not be moved or modified in
+     * the meantime. See Node::load to load a Node manually.
+     *
      * @param path Path to input file in the JSON format
+     * @param mode When to load the saved state of each Node
      */
-    static auto Load(const filesystem::path& path) -> Graph;
+    static auto Load(
+        const filesystem::path& path, LoadMode mode = LoadMode::Eager) -> Graph;
 
     /**
      * @brief Checks that a Graph JSON file can be loaded

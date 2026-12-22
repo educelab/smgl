@@ -93,6 +93,9 @@ private:
     }
 ```
 
+`deserialize_` should only restore the node's own state. It should not use ports
+or call `update()`.
+
 Overriding these methods enables a node's _state_ to be (de)serialized, but the
 node _type_ must also be registered with the global factory so that
 smgl::Graph::Load can reconstruct it. Register types with the `SMGL_NODE` macro,
@@ -197,6 +200,18 @@ private:
         }
     }
 };
+```
+
+Graphs can be loaded lazily with smgl::LoadMode::Lazy, which delays calling
+`deserialize_` until a node is first used. Ports handle this automatically, but
+other public member functions which access the node's state should call
+smgl::Node::load first:
+
+```{.cpp}
+T getResult() {
+    load();
+    return res_;
+}
 ```
 
 ### Complete code

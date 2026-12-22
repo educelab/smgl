@@ -36,6 +36,13 @@ auto Port::state() const -> Port::State { return state_; }
 
 void Port::setState(State s) { state_ = s; }
 
+void Port::load_parent_()
+{
+    if (parent_) {
+        parent_->load();
+    }
+}
+
 //////////////////
 ///// Output /////
 //////////////////

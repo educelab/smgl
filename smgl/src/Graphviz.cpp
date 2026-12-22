@@ -348,9 +348,12 @@ static auto TableStyleString(const BaseStyle& style) -> std::string
     return ss.str();
 }
 
-// Write a Node n to of in Dot format
+// Write a Node n and its custom metadata to of in Dot format
 void WriteNode(
-    std::ofstream& of, const Node::Pointer& n, const GraphStyle& style);
+    std::ofstream& of,
+    const Node::Pointer& n,
+    const Metadata& data,
+    const GraphStyle& style);
 
 void smgl::WriteDotFile(
     const fs::path& path, const Graph& g, const GraphStyle& style)
@@ -363,7 +366,14 @@ void smgl::WriteDotFile(
     // Write node and its connections
     dot << "node [shape=plain];\n";
     for (const auto& n : g.nodes_) {
-        WriteNode(dot, n.second, style);
+        // Use saved metadata instead of loading the node
+        const auto& node = n.second;
+        Metadata data;
+        if (IsRegistered(node)) {
+            data = node->isLoaded() ? node->serialize_(false, "")
+                                    : node->deferred_->data;
+        }
+        WriteNode(dot, node, data, style);
     }
 
     // Write rank info
@@ -423,7 +433,10 @@ void smgl::WriteDotFile(
 }
 
 void WriteNode(
-    std::ofstream& of, const Node::Pointer& n, const GraphStyle& style)
+    std::ofstream& of,
+    const Node::Pointer& n,
+    const Metadata& data,
+    const GraphStyle& style)
 {
     auto inputInfo = n->getInputPortsInfo();
     auto outputInfo = n->getOutputPortsInfo();
@@ -478,17 +491,15 @@ void WriteNode(
     of << " colspan=" << Quote(cols);
     of << ElementStyleString(nodeStyle.label);
     of << ">";
-    Metadata meta;
     if (IsRegistered(n)) {
         of << EscapeAll(NodeName(n));
-        meta = n->serialize(false, "");
     } else {
         of << n->uuid().string();
     }
-    if (meta.contains("data") and not meta["data"].empty()) {
+    if (not data.empty()) {
         // Dump each printable data element
         // indent = 1 to pretty print arrays
-        for (const auto& p : meta["data"].items()) {
+        for (const auto& p : data.items()) {
             of << "<br/> <i><sub>" << p.key() << ": ";
             of << EscapeAll(p.value().dump(1)) << "</sub></i>\n";
         }

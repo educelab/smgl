@@ -19,6 +19,10 @@
 namespace smgl
 {
 
+// Pre-declare for Graphviz
+class Graph;
+class GraphStyle;
+
 /**
  * @brief Generic Node class
  *
@@ -133,6 +137,21 @@ public:
      * instead use Graph::Load
      */
     void deserialize(const Metadata& meta, const filesystem::path& cacheRoot);
+
+    /**
+     * @brief Load the Node's saved state if it hasn't been loaded yet
+     *
+     * Only has an effect on Nodes from a Graph loaded with LoadMode::Lazy.
+     * Ports and update() call this automatically. Custom member functions which
+     * access the Node's state directly should call it first.
+     *
+     * If loading fails, the exception is propagated and loading is attempted
+     * again on the next call.
+     */
+    void load();
+
+    /** @brief Whether the Node's saved state has been loaded */
+    auto isLoaded() const -> bool;
 
     /** @brief Get registered InputPort info */
     auto getInputPortsInfo() const -> std::vector<Info>;
@@ -255,6 +274,37 @@ protected:
     std::function<bool()> usesCacheDir;
 
 private:
+    /** Friend: Graph defers loading of Nodes */
+    friend class Graph;
+    /** Friend function: Graphviz WriteDotFile */
+    friend auto WriteDotFile(
+        const filesystem::path& path, const Graph& g, const GraphStyle& style)
+        -> void;
+
+    /** Saved state which has not been loaded */
+    struct Deferred {
+        /** Custom Node metadata */
+        Metadata data;
+        /** Absolute path to this Node's cache directory */
+        filesystem::path cacheDir;
+        /** Whether data was saved with caching enabled */
+        bool useCache;
+    };
+
+    /**
+     * Like deserialize(), but custom state is not loaded until load() is
+     * called. `useCache` is whether `meta` was saved with caching enabled.
+     */
+    void deserialize_lazy_(
+        Metadata meta, const filesystem::path& cacheRoot, bool useCache);
+
+    /** Load the Node and port info shared by eager and lazy loading */
+    void deserialize_info_(const Metadata& meta);
+
+    /** Whether the unloaded state can be saved again without loading it */
+    auto can_reuse_deferred_(
+        bool useCache, const filesystem::path& nodeCache) const -> bool;
+
     /**
      * @brief Serialize the Node's state to Metadata
      *
@@ -307,6 +357,9 @@ private:
      * The Metadata argument `data` is one produced by the serialize_(). If that
      * method was called with `useCache == true`, then `cacheDir` should point
      * to the same node cache directory.
+     *
+     * This method should only restore the Node's own state. It should not use
+     * ports or call update(), since the Node might already be part of a Graph.
      *
      * By default, this method does nothing. Child classes of Node wishing to
      * make use of the smgl serialization behavior should override both
@@ -378,6 +431,8 @@ private:
     State state_{State::Idle};
     /** Inputs have been received but results haven't been sent to outputs */
     bool stale_{false};
+    /** Saved state waiting to be loaded. Null if the Node is loaded. */
+    std::shared_ptr<const Deferred> deferred_;
 };
 
 namespace detail
