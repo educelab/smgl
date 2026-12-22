@@ -105,7 +105,13 @@ auto Graph::update() -> Graph::State
     }
 
     // Execute our schedule
+    // Reset the state on exit, even if a node throws
+    struct StateGuard {
+        State& state;
+        ~StateGuard() { state = State::Idle; }
+    };
     state_ = State::Updating;
+    StateGuard guard{state_};
     LogDebug("[Graph::update]", "Executing schedule");
     for (auto& n : schedule) {
         const Node& nref = *n;
@@ -133,8 +139,7 @@ auto Graph::update() -> Graph::State
             throw std::runtime_error("Node update error");
         }
     }
-    state_ = State::Idle;
-    return state_;
+    return State::Idle;
 }
 
 auto Graph::Serialize(const Graph& g) -> Metadata

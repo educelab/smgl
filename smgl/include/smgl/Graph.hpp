@@ -123,7 +123,9 @@ public:
     /**
      * @brief Update the Graph's nodes
      *
-     * Schedules the Nodes of the Graph and update them as needed.
+     * Schedules the Nodes of the Graph and update them as needed. If a Node
+     * throws, the exception is propagated and the Graph returns to Idle so that
+     * update() can be retried.
      */
     auto update() -> State;
 

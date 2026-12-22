@@ -6,6 +6,7 @@
 #include <functional>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "smgl/Metadata.hpp"
@@ -34,8 +35,6 @@ template <typename T>
 struct Update {
     /** Value of update */
     T val;
-    /** Update tick */
-    std::size_t tick{0};
 };
 
 /** @cond */
@@ -141,6 +140,11 @@ public:
      */
     std::size_t numConnections() const;
 
+    /**
+     * @brief Whether the target was assigned directly since the last update()
+     */
+    bool changed() const;
+
     /** @copydoc smgl::connect() */
     virtual Input& operator=(Output& op);
 
@@ -155,10 +159,15 @@ protected:
     /** Disconnect from an output port */
     virtual void disconnect(Output* op) final;
 
+    /** Whether the parent node is currently updating */
+    bool parent_updating_() const;
+
     /** Pointer to connected output port */
     Output* src_{nullptr};
-    /** Tick of last received update */
-    std::size_t last_updated_{0};
+    /** A posted value is waiting to be applied to the target */
+    bool pending_{false};
+    /** The target was assigned directly since the last update() */
+    bool changed_{false};
 
 private:
     /** Friend: smgl::connect */
@@ -244,9 +253,13 @@ public:
     /**
      * @brief Post an update to the port
      *
-     * If `immediate = true`, the target will be updated immediately.
+     * If `immediate = true`, the target is updated immediately and any
+     * previously posted value is discarded. The port remains queued so that the
+     * parent Node still recomputes on its next update. If the target throws,
+     * the previously posted value is kept.
      *
-     * @warning Should only be used when testing or debugging.
+     * If the parent Node is currently updating, the value is queued for the
+     * next update instead so that inputs don't change during compute.
      */
     void post(T v, bool immediate = false);
 
@@ -256,13 +269,22 @@ public:
     /** @copydoc post(T v, bool immediate = false) */
     void operator()(T v, bool immediate = false);
 
-    /** @copydoc post(T v, bool immediate = false) */
+    /**
+     * @brief Immediately assign a constant value to the port's target
+     *
+     * Equivalent to `post(v, true)`. The value is queued instead if the parent
+     * Node is currently updating.
+     */
     InputPort<T>& operator=(T v);
 
     /** @copydoc smgl::connect() */
     InputPort<T>& operator=(Output& op) override;
 
-    /** @brief Update the target with the most recently posted update */
+    /**
+     * @brief Update the target with the most recently posted update
+     *
+     * Returns true if the target has changed since the last call.
+     */
     bool update() override;
 
     /** @brief Receive a state update from a connected port */
@@ -278,7 +300,7 @@ private:
     /** Target object updated by std::function */
     std::function<void(T)> target_;
     /** Most recently posted update */
-    Update<T> queued_update_;
+    Update<T> queued_update_ = Update<T>();
 };
 
 /**
